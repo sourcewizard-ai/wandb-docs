@@ -825,6 +825,7 @@
                         "pages": [
                           "weave/guides/integrations/bedrock",
                           "weave/guides/integrations/anthropic",
+                          "weave/guides/integrations/assemblyai",
                           "weave/guides/integrations/cerebras",
                           "weave/guides/integrations/cohere",
                           "weave/guides/integrations/google",

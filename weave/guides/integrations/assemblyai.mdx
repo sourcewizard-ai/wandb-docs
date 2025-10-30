@@ -1,0 +1,324 @@
+---
+title: "AssemblyAI"
+description: "Track and monitor AssemblyAI transcription calls with Weave's automatic tracing, capturing audio transcriptions, streaming sessions, and audio intelligence features."
+---
+
+Weave automatically tracks and logs audio transcription calls made via the [AssemblyAI Python SDK](https://github.com/AssemblyAI/assemblyai-python-sdk).
+
+## Traces
+
+It's important to store traces of audio transcription applications in a central database, both during development and in production. You'll use these traces for debugging, and as a dataset that will help you improve your application.
+
+Weave will automatically capture traces for the [AssemblyAI SDK](https://github.com/AssemblyAI/assemblyai-python-sdk). You can use the library as usual, start by calling `weave.init()` with a name for the project. If you don't specify a W&B team when you call `weave.init()`, your default entity is used. To find or update your default entity, refer to [User Settings](https://docs.wandb.ai/platform/app/settings-page/user-settings/#default-team) in the W&B Models documentation.
+
+```python lines
+import weave
+import assemblyai as aai
+
+# highlight-next-line
+weave.init("audio_transcription_project")
+
+# Set your API key
+aai.settings.api_key = "YOUR_API_KEY"
+
+# Create a transcriber
+transcriber = aai.Transcriber()
+
+# Transcribe audio from URL
+transcript = transcriber.transcribe(
+    "https://assembly.ai/sports_injuries.mp3"
+)
+
+print(transcript.text)
+```
+
+Weave will now track and log all transcription calls made through the AssemblyAI library. You can view the traces in the Weave web interface.
+
+<Note>
+We patch the AssemblyAI `Transcriber.transcribe` and streaming methods to keep track of your transcription calls, including all configuration options and audio intelligence features.
+</Note>
+
+## Transcribing Local Files
+
+You can also transcribe local audio files:
+
+```python lines
+import weave
+import assemblyai as aai
+
+weave.init("audio_transcription_project")
+
+aai.settings.api_key = "YOUR_API_KEY"
+transcriber = aai.Transcriber()
+
+# Transcribe local audio file
+transcript = transcriber.transcribe("./path/to/audio.mp3")
+print(transcript.text)
+```
+
+## Audio Intelligence Features
+
+AssemblyAI provides powerful audio intelligence features that are automatically tracked by Weave:
+
+```python lines
+import weave
+import assemblyai as aai
+
+weave.init("audio_intelligence_project")
+
+aai.settings.api_key = "YOUR_API_KEY"
+
+# Configure transcription with audio intelligence features
+config = aai.TranscriptionConfig(
+    speaker_labels=True,        # Speaker diarization
+    auto_chapters=True,         # Automatic chapter detection
+    entity_detection=True,      # Named entity recognition
+    sentiment_analysis=True,    # Sentiment analysis
+    auto_highlights=True        # Key phrase extraction
+)
+
+transcriber = aai.Transcriber()
+transcript = transcriber.transcribe(
+    "https://assembly.ai/sports_injuries.mp3",
+    config=config
+)
+
+# Access the results
+print(transcript.text)
+print(transcript.utterances)  # Speaker-labeled segments
+print(transcript.chapters)    # Auto-generated chapters
+print(transcript.entities)    # Detected entities
+```
+
+All configuration options and their corresponding outputs are automatically captured in the Weave trace.
+
+## Real-time Streaming Transcription
+
+Weave also supports tracking real-time streaming transcription sessions:
+
+```python lines
+import weave
+import assemblyai as aai
+
+weave.init("streaming_transcription_project")
+
+aai.settings.api_key = "YOUR_API_KEY"
+
+def on_data(transcript: aai.RealtimeTranscript):
+    if transcript.message_type == 'FinalTranscript':
+        print(f"Final: {transcript.text}")
+    else:
+        print(f"Partial: {transcript.text}")
+
+def on_error(error: aai.RealtimeError):
+    print(f"Error: {error}")
+
+# Create streaming transcriber
+transcriber = aai.RealtimeTranscriber(
+    sample_rate=16000,
+    on_data=on_data,
+    on_error=on_error
+)
+
+# Connect and stream audio
+transcriber.connect()
+
+# Stream audio data (from microphone, file, etc.)
+# transcriber.stream(audio_data)
+
+transcriber.close()
+```
+
+The streaming session, including all partial and final transcripts, is automatically accumulated and tracked in Weave.
+
+## Wrapping with your own ops
+
+Weave ops make results *reproducible* by automatically versioning code as you experiment, and they capture their inputs and outputs. Simply create a function decorated with [`@weave.op()`](/weave/guides/tracking/ops) that calls into AssemblyAI and Weave will track the inputs and outputs for you:
+
+```python lines
+import weave
+import assemblyai as aai
+
+weave.init("audio_transcription_project")
+
+aai.settings.api_key = "YOUR_API_KEY"
+transcriber = aai.Transcriber()
+
+# highlight-next-line
+@weave.op()
+def transcribe_with_speakers(audio_url: str) -> dict:
+    """Transcribe audio and identify speakers."""
+    config = aai.TranscriptionConfig(speaker_labels=True)
+    transcript = transcriber.transcribe(audio_url, config=config)
+    
+    return {
+        "text": transcript.text,
+        "speakers": len(set(u.speaker for u in transcript.utterances)),
+        "utterances": [
+            {"speaker": u.speaker, "text": u.text} 
+            for u in transcript.utterances
+        ]
+    }
+
+# highlight-next-line
+@weave.op()
+def analyze_audio(audio_url: str) -> dict:
+    """Transcribe and analyze audio with multiple AI features."""
+    config = aai.TranscriptionConfig(
+        speaker_labels=True,
+        sentiment_analysis=True,
+        auto_highlights=True
+    )
+    transcript = transcriber.transcribe(audio_url, config=config)
+    
+    return {
+        "text": transcript.text,
+        "speakers": len(set(u.speaker for u in transcript.utterances)),
+        "sentiment": transcript.sentiment_analysis_results,
+        "highlights": transcript.auto_highlights_result.results
+    }
+
+result = analyze_audio("https://assembly.ai/sports_injuries.mp3")
+print(result)
+```
+
+## Create a `Model` for easier experimentation
+
+Organizing experimentation is difficult when there are many moving pieces. By using the [`Model`](/weave/guides/core-types/models) class, you can capture and organize the experimental details of your app like your transcription configuration or the features you're using. This helps organize and compare different iterations of your app.
+
+In addition to versioning code and capturing inputs/outputs, [`Model`](/weave/guides/core-types/models)s capture structured parameters that control your application's behavior, making it easy to find what parameters worked best. You can also use Weave Models with `serve`, and [`Evaluation`](/weave/guides/core-types/evaluations)s.
+
+In the example below, you can experiment with different configuration options. Every time you change one of these, you'll get a new _version_ of `AudioTranscriber`.
+
+```python lines
+import weave
+import assemblyai as aai
+
+weave.init("audio_transcription_project")
+
+class AudioTranscriber(weave.Model):  # Change to `weave.Model`
+    speaker_labels: bool
+    auto_chapters: bool
+    entity_detection: bool
+    sentiment_analysis: bool
+    
+    @weave.op()
+    def predict(self, audio_url: str) -> dict:  # Change to `predict`
+        aai.settings.api_key = "YOUR_API_KEY"
+        
+        config = aai.TranscriptionConfig(
+            speaker_labels=self.speaker_labels,
+            auto_chapters=self.auto_chapters,
+            entity_detection=self.entity_detection,
+            sentiment_analysis=self.sentiment_analysis
+        )
+        
+        transcriber = aai.Transcriber()
+        transcript = transcriber.transcribe(audio_url, config=config)
+        
+        result = {
+            "text": transcript.text,
+            "confidence": transcript.confidence
+        }
+        
+        if self.speaker_labels and transcript.utterances:
+            result["speakers"] = len(set(u.speaker for u in transcript.utterances))
+            
+        if self.auto_chapters and transcript.chapters:
+            result["chapters"] = [
+                {"summary": c.summary, "headline": c.headline} 
+                for c in transcript.chapters
+            ]
+            
+        if self.entity_detection and transcript.entities:
+            result["entities"] = [
+                {"text": e.text, "type": e.entity_type} 
+                for e in transcript.entities
+            ]
+        
+        return result
+
+# Create model with specific configuration
+model = AudioTranscriber(
+    speaker_labels=True,
+    auto_chapters=True,
+    entity_detection=True,
+    sentiment_analysis=False
+)
+
+result = model.predict("https://assembly.ai/sports_injuries.mp3")
+print(result)
+```
+
+## Async Transcription
+
+AssemblyAI supports async transcription using Python's `concurrent.futures`. Weave automatically tracks these calls:
+
+```python lines
+import weave
+import assemblyai as aai
+
+weave.init("async_transcription_project")
+
+aai.settings.api_key = "YOUR_API_KEY"
+transcriber = aai.Transcriber()
+
+# Submit transcription job
+future = transcriber.transcribe_async(
+    "https://assembly.ai/sports_injuries.mp3"
+)
+
+# Do other work while transcription is processing...
+
+# Get the result when ready
+transcript = future.result()
+print(transcript.text)
+```
+
+## Batch Transcription
+
+You can transcribe multiple audio files in parallel:
+
+```python lines
+import weave
+import assemblyai as aai
+
+weave.init("batch_transcription_project")
+
+aai.settings.api_key = "YOUR_API_KEY"
+transcriber = aai.Transcriber()
+
+audio_urls = [
+    "https://assembly.ai/audio1.mp3",
+    "https://assembly.ai/audio2.mp3",
+    "https://assembly.ai/audio3.mp3"
+]
+
+# Transcribe multiple files
+transcripts = transcriber.transcribe_group(audio_urls)
+
+for transcript in transcripts:
+    print(f"Text: {transcript.text}")
+```
+
+## What Gets Tracked
+
+Weave automatically captures:
+
+- **Inputs**: Audio source (URL or file path), transcription configuration, feature flags
+- **Outputs**: Full transcript text, confidence scores, timestamps, word-level details
+- **Audio Intelligence Results**: Speaker labels, chapters, entities, sentiment, highlights, etc.
+- **Metadata**: Processing time, audio duration, status, transcript ID
+- **Streaming Data**: Partial transcripts, final transcripts, session lifecycle events
+- **Configuration**: All `TranscriptionConfig` options used
+
+## Next Steps
+
+Now that you've set up tracing for AssemblyAI, you can:
+
+1. **View traces in the Weave UI**: Go to your Weave project to see traces of your transcription calls
+2. **Create evaluations**: Use your traces to build evaluation datasets for transcription quality
+3. **Monitor performance**: Track latency, processing time, and other metrics
+4. **Debug issues**: Use traces to understand transcription accuracy and configuration impacts
+
+For more information on these topics, check out our [evaluation guide](../evaluation/scorers) and [tracking guide](../tracking).
